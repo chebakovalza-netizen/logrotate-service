@@ -1,0 +1,91 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#&quot;,
+    "$id": "https://raw.githubusercontent.com/compose-spec/compose-spec/master/schema/compose-spec.json&quot;,
+    "title": "Compose Specification Schema",
+    "description": "Схема валидации docker-compose.yml согласно Compose Specification v3+",
+    "type": "object",
+    "required": ["services"],
+    "properties": {
+        "services": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "object",
+                "properties": {
+                    "image": {
+                        "type": "string",
+                        "description": "Имя образа с фиксированным тегом версии (не :latest)"
+                    },
+                    "build": {
+                        "type": ["string", "object"],
+                        "description": "Конфигурация сборки контекста Docker"
+                    },
+                    "ports": {
+                        "type": "array",
+                        "items": {
+                            "type": ["string", "number"]
+                        }
+                    },
+                    "volumes": {
+                        "type": "array",
+                        "items": {
+                            "type": ["string", "object"]
+                        }
+                    },
+                    "environment": {
+                        "type": ["array", "object"],
+                        "description": "Переменные окружения (значения из .env)"
+                    },
+                    "networks": {
+                        "type": ["array", "object"],
+                        "description": "Кастомные сети (не default)"
+                    },
+                    "depends_on": {
+                        "type": ["array", "object"],
+                        "description": "Зависимости с condition: service_healthy"
+                    },
+                    "healthcheck": {
+                        "type": "object",
+                        "description": "Проверка работоспособности контейнера",
+                        "properties": {
+                            "test": {
+                                "type": ["string", "array"]
+                            },
+                            "interval": {
+                                "type": "string"
+                            },
+                            "timeout": {
+                                "type": "string"
+                            },
+                            "retries": {
+                                "type": "integer"
+                            },
+                            "start_period": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "cap_drop": {
+                        "type": "array",
+                        "description": "Список удалённых Linux capabilities"
+                    },
+                    "security_opt": {
+                        "type": "array",
+                        "description": "Параметры безопасности контейнера"
+                    }
+                }
+            }
+        },
+        "networks": {
+            "type": "object",
+            "description": "Кастомные изолированные сети (драйвер bridge)"
+        },
+        "volumes": {
+            "type": "object",
+            "description": "Именованные volumes для постоянных данных"
+        },
+        "secrets": {
+            "type": "object",
+            "description": "Docker Secrets для чувствительных данных"
+        }
+    }
+}

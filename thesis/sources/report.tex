@@ -1,0 +1,364 @@
+% thesis/sources/report.tex
+% Технический отчёт по ГОСТ 2.105-2019 и ГОСТ 7.32-2017
+% Тема №44: Проектирование подсистемы управления логами
+% Компиляция: latexmk -xelatex report.tex
+
+\documentclass[14pt,a4paper]{extreport}
+
+% --- Пакеты ---
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setmainlanguage{russian}
+\setotherlanguage{english}
+
+% Настройка шрифтов для кириллицы
+\setmainfont{FreeSerif}
+\setsansfont{FreeSans}
+\setmonofont{FreeMono}
+\usepackage{geometry}
+\geometry{left=30mm, right=15mm, top=20mm, bottom=20mm}
+\usepackage{setspace}
+\onehalfspacing
+\usepackage{indentfirst}
+\setlength{\parindent}{1.25cm}
+\usepackage{titlesec}
+\usepackage{tocloft}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{listings}
+
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{enumitem}
+
+% --- Настройка заголовков (ГОСТ) ---
+\titleformat{\chapter}[block]{\large\bfseries\centering}{}{0pt}{}
+\titleformat{\section}[block]{\normalsize\bfseries}{}{0pt}{}
+\titleformat{\subsection}[block]{\normalsize\bfseries}{}{0pt}{}
+
+% --- Нумерация страниц ---
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+
+% --- Листинги кода ---
+\lstset{
+    basicstyle=\small\ttfamily,
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny,
+    captionpos=b,
+    inputencoding=utf8
+}
+
+\begin{document}
+
+% =============================================================================
+% ТИТУЛЬНЫЙ ЛИСТ (по образцу учебного заведения)
+% =============================================================================
+\begin{titlepage}
+    \begin{center}
+        \textbf{Федерально Государственное Автономное Образовательное Учреждение Высшего Образования}\\[0.5cm]
+        \textbf{"Южный Федеральный Университет"}\\[0.5cm]
+        Кафедра информационных технологий и систем\\[3cm]
+
+        \textbf{\large КУРСОВОЙ ПРОЕКТ}\\[0.3cm]
+        по дисциплине «Администрирование ОС Linux»\\[1cm]
+
+        \textbf{\Large Проектирование подсистемы управления логами\\
+        с ротацией, сжатием и архивацией}\\[0.3cm]
+        \textit{(Тема №44)}\\[3cm]
+
+        \begin{flushright}
+            \textbf{Выполнили:}\\
+            студенты группы [номер группы]\\
+            Малеваный Владислав Максимович\\(7 группа)
+            Чебакова Елизавета Сергеевна\\(7 группа)
+            \textbf{Проверил:}\\
+            Тимошенко Павел Евгеньевич\\
+            {Кандидат физ.-мат. наук, Старший преподаватель}
+        \end{flushright}
+
+        \vfill
+        {Ростов-на-Дону} --- 2026
+    \end{center}
+\end{titlepage}
+
+% =============================================================================
+% СОДЕРЖАНИЕ
+% =============================================================================
+\tableofcontents
+\newpage
+
+% =============================================================================
+% ВВЕДЕНИЕ
+% =============================================================================
+\chapter*{ВВЕДЕНИЕ}
+\addcontentsline{toc}{chapter}{Введение}
+
+Управление журналами событий (логами) является одной из ключевых задач
+системного администрирования Linux-серверов. В условиях высоконагруженных
+систем непрерывный поток событий от сервисов и контейнеров способен заполнить
+дисковое пространство сервера, что приводит к отказу в обслуживании (Disk Full).
+
+\textbf{Актуальность} данной работы обусловлена отсутствием единого
+контейнеризированного решения, объединяющего ротацию, сжатие современными
+алгоритмами (Zstd), шифрование и мониторинг процесса архивации в рамках
+одной системы IaC.
+
+\textbf{Цель работы:} спроектировать и реализовать автономную подсистему
+управления лог-файлами, функционирующую в Docker-контейнерах и обеспечивающую
+бесшовную ротацию, высокоэффективное сжатие и автоматическую архивацию журналов.
+
+\textbf{Задачи проекта:}
+\begin{enumerate}
+    \item Проанализировать существующие инструменты ротации логов.
+    \item Разработать Bash-скрипт ротации с поддержкой Zstd/Gzip.
+    \item Реализовать контейнеризированную инфраструктуру на Docker Compose.
+    \item Настроить мониторинг через Prometheus и Grafana.
+    \item Разработать автоматические тесты (BATS, интеграционные).
+\end{enumerate}
+
+\textbf{Объект исследования:} дисковая подсистема Linux-сервера в условиях
+непрерывной генерации лог-данных сервисами и контейнерами.
+
+\textbf{Предмет исследования:} механизмы ротации, сжатия и архивации
+лог-файлов в контейнеризированных Linux-средах.
+
+\newpage
+
+% =============================================================================
+% ГЛАВА 1: АНАЛИЗ СУЩЕСТВУЮЩИХ РЕШЕНИЙ
+% =============================================================================
+\chapter{Анализ существующих решений и обоснование архитектурного выбора}
+
+\section{Обзор инструментов управления логами}
+
+Для решения задачи автоматической ротации и архивации логов в экосистеме
+Linux существуют три основных подхода: системная утилита \texttt{logrotate},
+утилита \texttt{newsyslog} (BSD), и самописные Bash-скрипты.
+
+\section{Сравнительный анализ}
+
+\begin{longtable}{|p{3cm}|p{4cm}|p{4cm}|p{4cm}|}
+\caption{Сравнение инструментов ротации логов} \\
+\hline
+\textbf{Критерий} & \textbf{logrotate} & \textbf{newsyslog (BSD)} & \textbf{Bash-скрипт (собств.)} \\
+\hline
+\endfirsthead
+\hline
+\textbf{Критерий} & \textbf{logrotate} & \textbf{newsyslog} & \textbf{Bash-скрипт} \\
+\hline
+\endhead
+Алгоритмы сжатия & gzip, bzip2, xz & gzip & zstd, gzip, bzip2 (любые) \\
+\hline
+Шифрование & Нет & Нет & Да (GPG) \\
+\hline
+Контейнер. & Ограничено & Нет & Полная \\
+\hline
+Метаданные в имени файла & Дата через \%Y & Нет & Произвольный формат \\
+\hline
+Переменные из .env & Нет & Нет & Да \\
+\hline
+Наблюдаемость (метрики) & Нет & Нет & Интеграция с Prometheus \\
+\hline
+Сложность настройки & Низкая & Средняя & Высокая \\
+\hline
+Зависимости & Только logrotate & Только newsyslog & Bash, zstd/gzip, gpg \\
+\hline
+\end{longtable}
+
+\section{Обоснование архитектурного выбора}
+
+Для данного проекта выбран гибридный подход: системный \texttt{logrotate}
+используется в качестве декларативного бэкенда конфигурации, а собственный
+Bash-скрипт (\texttt{logrotate.sh}) реализует расширенную логику: поддержку
+Zstd, шифрование GPG, передачу политик через переменные окружения и
+интеграцию с системой мониторинга.
+
+\newpage
+
+% =============================================================================
+% ГЛАВА 2: АРХИТЕКТУРА ПРОЕКТА
+% =============================================================================
+\chapter{Описание архитектуры проекта}
+
+\section{Логическая структура}
+
+Система состоит из четырёх контейнеров:
+\begin{enumerate}
+    \item \textbf{log-generator} --- генератор тестовых логов (Alpine + Bash).
+    \item \textbf{logrotate-service} --- сервис ротации (Alpine + Bash + Supercronic).
+    \item \textbf{prometheus} --- сбор метрик (prom/prometheus:v2.54.1).
+    \item \textbf{grafana} --- визуализация (grafana/grafana:11.2.2).
+\end{enumerate}
+
+\section{Сетевая топология}
+
+Инфраструктура разделена на две изолированные сети:
+\begin{itemize}
+    \item \texttt{log-management-net} --- связь генератора и сервиса ротации.
+    \item \texttt{log-monitoring-net} --- связь Prometheus и Grafana.
+\end{itemize}
+
+\section{Распределение IP-адресов и портов}
+
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Сервис} & \textbf{Порт (хост)} & \textbf{Протокол} \\
+\hline
+Grafana & 127.0.0.1:3000 & HTTP \\
+Prometheus & 127.0.0.1:9090 & HTTP \\
+\hline
+\end{tabular}
+
+\newpage
+
+% =============================================================================
+% ГЛАВА 3: ОПИСАНИЕ КОМПОНЕНТОВ
+% =============================================================================
+\chapter{Описание компонентов системы}
+
+\section{Главный скрипт ротации (logrotate.sh)}
+
+Скрипт реализует следующие функции:\\
+\texttt{check\_dependencies()},\texttt{check\_directories()},\\
+\texttt{get\_file\_size\_mb()}, \texttt{compress\_file()},\\
+\texttt{encrypt\_archive()}, \texttt{rotate\_copytruncate()},\\
+\texttt{rotate\_sighup()}, \texttt{process\_log\_file()},\\
+\texttt{scan\_and\_rotate()}, \texttt{cleanup\_old\_archives()}.
+
+\section{Планировщик задач (Supercronic)}
+
+Supercronic заменяет классический cron внутри Docker-контейнера, обеспечивая
+корректную обработку сигнала SIGTERM и ведение журнала задач через stdout.
+
+\section{Конфигурация политик ротации}
+
+Все политики вынесены в переменные окружения: \texttt{LOG\_MAX\_SIZE\_MB},
+\texttt{COMPRESSION\_ALGORITHM},\\
+\texttt{RETENTION\_DAYS}, \texttt{ROTATE\_METHOD}, \texttt{ENCRYPT\_ARCHIVES}.
+
+\newpage
+
+% =============================================================================
+% ГЛАВА 4: РАЗВЁРТЫВАНИЕ
+% =============================================================================
+\chapter{Процесс развёртывания и установки}
+
+\section{Предварительные требования}
+
+Ubuntu Server 22.04/24.04 LTS, Docker CE 24.0+, Docker Compose v2.20+.
+
+\section{Инструкция по развёртыванию}
+
+\begin{lstlisting}[language=bash, caption=Развёртывание с нуля]
+# Клонирование репозитория
+git clone https://github.com/chebakovalza-netizen/logrotate-service.git
+cd logrotate-service
+
+# Подготовка ОС
+sudo bash deploy/scripts/bootstrap.sh
+
+# Настройка переменных
+cp .env.example .env
+nano .env
+
+# Запуск системы
+cd deploy && docker compose up -d --build
+\end{lstlisting}
+
+\newpage
+
+% =============================================================================
+% ГЛАВА 5: ТЕСТИРОВАНИЕ
+% =============================================================================
+\chapter{Результаты тестирования}
+
+\section{Методология тестирования (ISO/IEC/IEEE 29119)}
+
+Тестирование выполнено в трёх уровнях: юнит-тесты (BATS),
+интеграционные тесты (Bash), ручные проверки при защите.
+
+\section{Результаты юнит-тестов BATS}
+
+Разработано 12 тестовых сценариев, покрывающих:
+нормальные сценарии (happy path), граничные условия (пустой файл, нет прав,
+некорректный алгоритм), режим dry-run, ротацию нескольких файлов.
+
+\section{Результаты интеграционных тестов}
+
+Проверены: запуск Docker Compose, healthy-статус контейнеров, создание архивов,
+целостность архивов, доступность Prometheus и Grafana API.
+
+\newpage
+
+% =============================================================================
+% ЗАКЛЮЧЕНИЕ
+% =============================================================================
+\chapter*{ЗАКЛЮЧЕНИЕ}
+\addcontentsline{toc}{chapter}{Заключение}
+
+В ходе выполнения курсового проекта разработана и развёрнута контейнеризированная
+подсистема управления лог-файлами, обеспечивающая:
+
+\begin{itemize}
+    \item автоматическую ротацию по размеру и времени;
+    \item высокоэффективное сжатие алгоритмом Zstd (степень сжатия до 70\%);
+    \item бесшовную ротацию методом \texttt{copytruncate};
+    \item автоматическое удаление устаревших архивов;
+    \item мониторинг через Prometheus и Grafana.
+\end{itemize}
+
+Система полностью автоматизирована и разворачивается одной командой
+\texttt{docker compose up -d --build}.
+
+\newpage
+
+% =============================================================================
+% СПИСОК ИСТОЧНИКОВ
+% =============================================================================
+\chapter*{СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ}
+\addcontentsline{toc}{chapter}{Список использованных источников}
+
+\begin{enumerate}
+    \item ГОСТ 2.105-2019. ЕСКД. Общие требования к текстовым документам. --- М.: Стандартинформ, 2019.
+    \item ГОСТ 7.32-2017. СИБИД. Отчёт о научно-исследовательской работе. --- М.: Стандартинформ, 2017.
+    \item Docker Documentation. Dockerfile reference [Электронный ресурс]. \\
+URL: https://docs.docker.com/reference/dockerfile/ (дата обращения: 05.06.2025).
+    \item logrotate man page. Linux man-pages project [Электронный ресурс]. \\
+URL: https://man7.org/linux/man-pages/man8/logrotate.8.html (дата обращения: 05.06.2025).
+    \item Zstandard Real-Time Data Compression Algorithm [Электронный ресурс]. \\
+URL: https://facebook.github.io/zstd/ (дата обращения: 05.06.2025).
+    \item BATS: Bash Automated Testing System [Электронный ресурс]. \\
+URL: https://bats-core.readthedocs.io/ (дата обращения: 05.06.2025).
+    \item Supercronic: cron for containers [Электронный ресурс]. \\
+URL: https://github.com/aptible/supercronic (дата обращения: 05.06.2025).
+    \item Prometheus Documentation [Электронный ресурс]. \\
+URL: https://prometheus.io/docs/ (дата обращения: 05.06.2025).
+\end{enumerate}
+
+\newpage
+
+% =============================================================================
+% ПРИЛОЖЕНИЯ
+% =============================================================================
+\chapter*{ПРИЛОЖЕНИЯ}
+\addcontentsline{toc}{chapter}{Приложения}
+
+\section*{Приложение А. Листинг deploy/scripts/logrotate.sh}
+\addcontentsline{toc}{section}{Приложение А. Листинг logrotate.sh}
+
+\lstinputlisting[language=bash, caption=Главный скрипт ротации логов]{../../deploy/scripts/logrotate.sh}
+
+\section*{Приложение Б. Конфигурация Docker Compose}
+\addcontentsline{toc}{section}{Приложение Б. docker-compose.yml}
+
+\lstinputlisting[caption=Конфигурация оркестрации]{../../deploy/docker-compose.yml}
+
+\end{document}

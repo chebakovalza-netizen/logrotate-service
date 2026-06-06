@@ -1,0 +1,136 @@
+---
+# .github/workflows/release.yml
+# Автоматическая сборка релиза при создании Git-тега v*.
+# Проверяет наличие thesis/report.pdf и thesis/slides.pdf,
+# опционально компилирует из .tex, создаёт GitHub Release.
+
+name: Create Production Release and Attach Thesis Assets
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Verify Artifacts and Create Release
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # ========================================================================
+      # ЭТАП 1: ПРОВЕРКА НАЛИЧИЯ LATEX-ИСХОДНИКОВ
+      # ========================================================================
+      - name: Check for LaTeX Source Files
+        id: check_tex
+        run: |
+          if [[ -f "thesis/sources/report.tex" ]]; then
+            echo "has_tex=true" >> "$GITHUB_OUTPUT"
+            echo "LOG: Обнаружены LaTeX-исходники. Будет выполнена автокомпиляция."
+          else
+            echo "has_tex=false" >> "$GITHUB_OUTPUT"
+            echo "LOG: LaTeX-исходники не найдены. Проверяем готовые PDF."
+          fi
+
+      # ========================================================================
+      # ЭТАП 2: УСТАНОВКА И КОМПИЛЯЦИЯ LATEX (если применимо)
+      # ========================================================================
+      - name: Install TeX Live
+        if: steps.check_tex.outputs.has_tex == 'true'
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            texlive-latex-extra \
+            texlive-fonts-recommended \
+            texlive-lang-cyrillic \
+            texlive-xetex \
+            latexmk
+
+      - name: Compile Technical Report (LaTeX)
+        if: steps.check_tex.outputs.has_tex == 'true'
+        run: |
+          cd thesis/sources/
+          latexmk -xelatex -interaction=nonstopmode report.tex || \
+          latexmk -pdf -interaction=nonstopmode report.tex
+          cp report.pdf ../report.pdf
+          echo "LOG: Отчёт скомпилирован: thesis/report.pdf"
+
+      - name: Compile Presentation Slides (LaTeX Beamer)
+        if: steps.check_tex.outputs.has_tex == 'true'
+        run: |
+          cd thesis/sources/
+          latexmk -xelatex -interaction=nonstopmode slides.tex || \
+          latexmk -pdf -interaction=nonstopmode slides.tex
+          cp slides.pdf ../slides.pdf
+          echo "LOG: Презентация скомпилирована: thesis/slides.pdf"
+
+      # ========================================================================
+      # ЭТАП 3: ПРОВЕРКА ГОТОВЫХ PDF (если LaTeX не используется)
+      # ========================================================================
+      - name: Verify PDF Artifacts Exist
+        if: steps.check_tex.outputs.has_tex == 'false'
+        run: |
+          echo "Проверка наличия обязательных PDF-файлов..."
+
+          if [[ ! -f "thesis/report.pdf" ]]; then
+            echo "ERROR: Файл thesis/report.pdf не найден!" >&2
+            exit 1
+          fi
+
+          if [[ ! -f "thesis/slides.pdf" ]]; then
+            echo "ERROR: Файл thesis/slides.pdf не найден!" >&2
+            exit 1
+          fi
+
+          echo "SUCCESS: Оба PDF-файла присутствуют."
+          ls -lh thesis/report.pdf thesis/slides.pdf
+
+      # ========================================================================
+      # ЭТАП 4: ФИНАЛЬНАЯ ПРОВЕРКА PDF
+      # ========================================================================
+      - name: Final PDF Validation
+        run: |
+          for pdf in thesis/report.pdf thesis/slides.pdf; do
+            if [[ ! -f "${pdf}" ]]; then
+              echo "ERROR: Отсутствует обязательный файл: ${pdf}" >&2
+              exit 1
+            fi
+            # Проверка что файл является валидным PDF
+            if ! file "${pdf}" | grep -q "PDF"; then
+              echo "ERROR: Файл не является валидным PDF: ${pdf}" >&2
+              exit 1
+            fi
+echo "OK: ${pdf} ($(du -h "${pdf}" | cut -f1))"
+          done
+
+      # ========================================================================
+      # ЭТАП 5: СОЗДАНИЕ GITHUB RELEASE
+      # ========================================================================
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: "Релиз курсового проекта ${{ github.ref_name }}"
+          draft: false
+          prerelease: false
+          body: |
+            ## Подсистема управления логами ${{ github.ref_name }}
+
+            Автоматическая верификация академических и инженерных артефактов успешно пройдена.
+
+            ### Состав релиза:
+            - `report.pdf` — Технический отчёт по ГОСТ 2.105-2019
+            - `slides.pdf` — Презентация для защиты курсового проекта
+
+            ### Стек технологий:
+            Logrotate, Bash, Gzip/Zstd, Rsyslog, Docker Compose, Prometheus, Grafana
+          files: |
+            thesis/report.pdf
+            thesis/slides.pdf

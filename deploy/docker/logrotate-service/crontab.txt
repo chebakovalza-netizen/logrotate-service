@@ -1,0 +1,19 @@
+# crontab.txt — расписание задач для supercronic
+# Кодировка: UTF-8, окончания строк: LF
+#
+# Формат строк: CRON_EXPRESSION COMMAND
+# Документация supercronic: https://github.com/aptible/supercronic
+#
+# Переменные окружения передаются из docker-compose.yml через блок environment.
+
+# Ротация по размеру — запускается каждые 5 минут.
+# Скрипт сам проверяет, превышен ли порог LOG_MAX_SIZE_MB.
+*/5 * * * * /app/logrotate.sh
+
+# Плановая ежедневная ротация — запускается каждую ночь в 02:00.
+# Ротирует все логи независимо от размера (для соблюдения политики daily).
+0 2 * * * LOG_MAX_SIZE_MB=0 /app/logrotate.sh
+
+# Очистка устаревших архивов — запускается раз в сутки в 03:00.
+# LOG_MAX_SIZE_MB=999999 отключает ротацию по размеру, только очистка.
+0 3 * * * LOG_MAX_SIZE_MB=999999 RETENTION_DAYS="${RETENTION_DAYS:-30}" /app/logrotate.sh

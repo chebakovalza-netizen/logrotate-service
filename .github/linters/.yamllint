@@ -1,0 +1,44 @@
+---
+# .yamllint — Конфигурация yamllint для проверки YAML-файлов
+# Применяется ко всем .yml и .yaml файлам в репозитории.
+
+extends: default
+
+rules:
+  # Требовать строго 2 пробела для отступов
+  indentation:
+    spaces: 2
+    indent-sequences: true
+    check-multi-line-strings: false
+
+  # Ограничение длины строки
+  line-length:
+    max: 120
+    allow-non-breakable-words: true
+    allow-non-breakable-inline-mappings: true
+
+  # Допустимые булевые значения
+  truthy:
+    allowed-values: ['true', 'false', 'yes', 'no', 'on', 'off']
+    check-keys: false
+
+  # Контроль пустых строк
+  empty-lines:
+    max: 2
+    max-start: 0
+    max-end: 1
+
+  # Требовать пустую строку в конце файла
+  new-line-at-end-of-file: enable
+
+  # Контроль пробелов возле двоеточий
+  colons:
+    max-spaces-before: 0
+    max-spaces-after: 1
+
+  # Запрет дублирующихся ключей
+  key-duplicates: enable
+
+  # Разрешить комментарии
+  comments:
+    min-spaces-from-content: 1

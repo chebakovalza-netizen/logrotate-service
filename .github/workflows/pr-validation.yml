@@ -1,0 +1,166 @@
+---
+# .github/workflows/pr-validation.yml
+# Конвейер проверки Pull Request: линтеры, тесты, валидация конфигураций.
+# Запускается при создании или обновлении PR в ветку main.
+
+name: Pull Request Validation
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+
+jobs:
+  # ============================================================================
+  # ЛИНТИНГ BASH-СКРИПТОВ (ShellCheck)
+  # ============================================================================
+  shellcheck:
+    name: ShellCheck — Bash Scripts
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y shellcheck
+
+      - name: Run ShellCheck on all Bash scripts
+        run: |
+          find . -name "*.sh" \
+            -not -path "./.git/*" \
+            -not -path "./thesis/*" \
+            -not -path "./.venv/*" \
+            | xargs shellcheck \
+              --rcfile=.github/linters/.shellcheckrc \
+              --format=gcc
+
+  # ============================================================================
+  # ЛИНТИНГ DOCKERFILE (Hadolint)
+  # ============================================================================
+  hadolint:
+    name: Hadolint — Dockerfiles
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Hadolint
+        run: |
+          wget -qO /usr/local/bin/hadolint \
+            https://github.com/hadolint/hadolint/releases/download/v2.12.0/hadolint-Linux-x86_64
+          chmod +x /usr/local/bin/hadolint
+
+      - name: Run Hadolint on all Dockerfiles
+        run: |
+          find . -name "Dockerfile" \
+            -not -path "./.git/*" \
+            | xargs hadolint \
+              --config .github/linters/.hadolint.yaml
+
+  # ============================================================================
+  # ЛИНТИНГ YAML-ФАЙЛОВ (yamllint)
+  # ============================================================================
+  yamllint:
+    name: yamllint — YAML Files
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install yamllint
+        run: |
+          pip install yamllint==1.35.1
+
+      - name: Run yamllint
+        run: |
+          yamllint \
+            --config-file .github/linters/.yamllint \
+            deploy/docker-compose.yml \
+            .github/workflows/
+
+  # ============================================================================
+  # ВАЛИДАЦИЯ DOCKER COMPOSE КОНФИГУРАЦИИ
+  # ============================================================================
+  compose-validate:
+    name: Docker Compose Config Validation
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose.yml syntax
+        run: |
+          cd deploy
+          docker compose -f docker-compose.yml config --quiet
+
+  # ============================================================================
+  # ЮНИТ-ТЕСТЫ BATS
+  # ============================================================================
+  bats-tests:
+    name: BATS Unit Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install BATS and dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y bats zstd gzip
+
+      - name: Run BATS tests
+        run: |
+          bats deploy/scripts/tests/test_logrotate.bats
+
+  # ============================================================================
+  # ПРОВЕРКА PYTHON-КОДА (Flake8)
+  # ============================================================================
+  flake8:
+    name: Flake8 — Python Code Style
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Repository
+uses: actions/checkout@v4
+
+      - name: Install Flake8
+        run: |
+          pip install flake8==7.1.1
+
+      - name: Run Flake8
+        run: |
+          # Проверяем Python-скрипты если они есть
+          find . -name "*.py" \
+            -not -path "./.git/*" \
+            -not -path "./thesis/*" \
+            -not -path "./.venv/*" \
+            | xargs --no-run-if-empty \
+              flake8 --config=.github/linters/.flake8
+
+  # ============================================================================
+  # ФИНАЛЬНЫЙ СТАТУС (требует успеха всех предыдущих джобов)
+  # ============================================================================
+  all-checks-passed:
+    name: All Checks Passed
+    needs:
+      - shellcheck
+      - hadolint
+      - yamllint
+      - compose-validate
+      - bats-tests
+      - flake8
+    runs-on: ubuntu-24.04
+    if: always()
+    steps:
+      - name: Check all jobs status
+        run: |
+          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" ]]; then
+            echo "Один или несколько проверок завершились с ошибкой!"
+            exit 1
+          fi
+          echo "Все проверки пройдены успешно."

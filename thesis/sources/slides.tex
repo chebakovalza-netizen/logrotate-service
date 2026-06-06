@@ -1,0 +1,242 @@
+\documentclass[aspectratio=169]{beamer}
+
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setmainlanguage{russian}
+% Настройка шрифтов для кириллицы
+\setmainfont{FreeSerif}
+\setsansfont{FreeSans}
+\setmonofont{FreeMono}
+\setotherlanguage{english}
+\setmainfont{Arial}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{tikz}
+
+% Тема оформления
+\usetheme{Madrid}
+\usecolortheme{seahorse}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+
+\lstset{basicstyle=\tiny\ttfamily, breaklines=true}
+
+\title[Управление логами]{Проектирование подсистемы управления логами\\с ротацией, сжатием и архивацией}
+\subtitle{Курсовой проект по дисциплине «Администрирование ОС Linux»\\Тема №44}
+\author{Малеваный Владислав Максимович; Чебакова Елизавета Сергеевна}
+\institute{Южный Федеральный Университет}
+\date{2026}
+
+\begin{document}
+
+% =============================================================================
+% СЛАЙД 1: ТИТУЛЬНЫЙ
+% =============================================================================
+\begin{frame}
+    \titlepage
+\end{frame}
+
+% =============================================================================
+% СЛАЙД 2: СОДЕРЖАНИЕ ПРЕЗЕНТАЦИИ
+% =============================================================================
+\begin{frame}{Содержание презентации}
+    \tableofcontents
+\end{frame}
+
+% =============================================================================
+% СЛАЙД 3: ПОСТАНОВКА ЗАДАЧИ И АКТУАЛЬНОСТЬ
+% =============================================================================
+\section{Постановка задачи}
+\begin{frame}{Постановка задачи и актуальность}
+    \begin{block}{Проблема}
+        Неконтролируемый рост лог-файлов приводит к заполнению дискового
+        пространства и отказу Linux-сервера в обслуживании (\textbf{Disk Full}).
+    \end{block}
+
+    \begin{block}{Цель проекта}
+        Разработать автономную контейнеризированную подсистему управления логами
+        с ротацией по размеру/времени, сжатием Zstd/Gzip и мониторингом.
+    \end{block}
+
+    \begin{alertblock}{Задачи}
+        \begin{enumerate}
+            \item Ротация по размеру (50 МБ) и времени (daily/weekly)
+            \item Сжатие: Zstd / Gzip с датой в имени архива
+            \item Удаление архивов старше N дней
+            \item Бесшовная ротация (copytruncate / SIGHUP)
+            \item Мониторинг через Prometheus + Grafana
+        \end{enumerate}
+    \end{alertblock}
+\end{frame}
+
+% =============================================================================
+% СЛАЙД 4: АНАЛИЗ АНАЛОГОВ
+% =============================================================================
+\section{Анализ аналогов}
+\begin{frame}{Сравнительный анализ инструментов}
+    \begin{table}
+    \footnotesize
+    \begin{tabular}{@{}lccc@{}}
+    \toprule
+    \textbf{Критерий} & \textbf{logrotate} & \textbf{newsyslog} & \textbf{Bash (собств.)} \\
+    \midrule
+    Алгоритмы сжатия & gzip, bzip2 & gzip & \textbf{zstd, gzip} \\
+    Шифрование GPG & --- & --- & \checkmark \\
+    Переменные .env & --- & --- & \checkmark \\
+    Мониторинг & --- & --- & \checkmark \\
+    Контейнеризация & Частично & --- & \checkmark \\
+    Сложность & Низкая & Средняя & Высокая \\
+    \bottomrule
+    \end{tabular}
+    \end{table}
+
+    \begin{block}{Вывод}
+        Выбран гибридный подход: \texttt{logrotate} как декларативный бэкенд
+        + собственный Bash-скрипт для расширенной функциональности (Zstd, GPG, .env).
+    \end{block}
+\end{frame}
+
+% =============================================================================
+% СЛАЙД 5: АРХИТЕКТУРА РЕШЕНИЯ
+% =============================================================================
+\section{Архитектура}
+\begin{frame}{Архитектура системы}
+    \begin{columns}
+        \column{0.5\textwidth}
+        \textbf{Контейнеры:}
+        \begin{itemize}
+            \item \texttt{log-generator} --- генератор тестовых логов
+            \item \texttt{logrotate-service} --- ротация + сжатие + шифрование
+            \item \texttt{prometheus} --- сбор метрик
+            \item \texttt{grafana} --- визуализация
+        \end{itemize}
+\textbf{Сети (изолированные):}
+        \begin{itemize}
+            \item \texttt{log-management-net}
+            \item \texttt{log-monitoring-net}
+        \end{itemize}
+
+        \column{0.5\textwidth}
+        \textbf{Хранилище (Volumes):}
+        \begin{itemize}
+            \item \texttt{app\_logs} --- текущие логи
+            \item \texttt{log\_archives} --- архивы
+            \item \texttt{prometheus\_data} --- метрики
+            \item \texttt{grafana\_data} --- дашборды
+        \end{itemize}
+    \end{columns}
+\end{frame}
+
+% =============================================================================
+% СЛАЙД 6: РЕАЛИЗАЦИЯ — КЛЮЧЕВЫЕ ОСОБЕННОСТИ
+% =============================================================================
+\section{Реализация}
+\begin{frame}{Ключевые особенности реализации}
+    \begin{block}{logrotate.sh — главный скрипт}
+        \begin{itemize}
+            \item \texttt{set -euo pipefail} + Doxygen-заголовок
+            \item Методы бесшовной ротации: \texttt{copytruncate} / \texttt{sighup}
+            \item Сжатие: \texttt{zstd -3} (70\% сжатие) или \texttt{gzip -6}
+            \item Имя архива: \texttt{service\_20250605\_143022.zst}
+            \item Режим \texttt{--dry-run} для симуляции
+            \item Логирование через \texttt{logger} (syslog)
+        \end{itemize}
+    \end{block}
+    \begin{block}{Supercronic (расписание)}
+        \begin{itemize}
+            \item Каждые 5 минут --- проверка размера (\texttt{*/5 * * * *})
+            \item 02:00 ежедневно --- плановая ротация всех логов
+            \item 03:00 ежедневно --- очистка устаревших архивов
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+% =============================================================================
+% СЛАЙД 7: ТЕСТИРОВАНИЕ
+% =============================================================================
+\section{Тестирование}
+\begin{frame}{Сценарии и результаты тестирования}
+    \begin{block}{Юнит-тесты (BATS) --- 12 сценариев}
+        \begin{itemize}
+            \item Ротация при превышении порога размера \checkmark
+            \item Пропуск файла ниже порога \checkmark
+            \item Целостность zstd/gzip архива \checkmark
+            \item Удаление архивов старше RETENTION\_DAYS \checkmark
+            \item Некорректный алгоритм --- код 2 \checkmark
+            \item Недоступная директория --- код 1 \checkmark
+            \item Режим --dry-run \checkmark
+        \end{itemize}
+    \end{block}
+    \begin{block}{Интеграционные тесты}
+        \begin{itemize}
+            \item Docker Compose запуск \checkmark
+            \item Healthy-статус контейнеров \checkmark
+            \item Prometheus API \checkmark | Grafana API \checkmark
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+% =============================================================================
+% СЛАЙД 8: МОНИТОРИНГ
+% =============================================================================
+\section{Мониторинг}
+\begin{frame}{Стек мониторинга}
+    \begin{columns}
+        \column{0.5\textwidth}
+        \textbf{Prometheus (v2.54.1):}
+        \begin{itemize}
+            \item Хранение метрик 15 дней
+            \item Endpoint: \texttt{localhost:9090}
+        \end{itemize}
+
+        \textbf{Grafana (v11.2.2):}
+        \begin{itemize}
+            \item Дашборды состояния контейнеров
+            \item Графики размера лог-файлов
+            \item Алерты при приближении к порогу
+        \end{itemize}
+
+        \column{0.5\textwidth}
+        \begin{exampleblock}{Ключевые метрики}
+            \begin{itemize}
+                \item Размер файла \texttt{app.log}
+                \item Количество архивов за сутки
+                \item Свободное место на диске
+                \item Время последней ротации
+            \end{itemize}
+        \end{exampleblock}
+    \end{columns}
+\end{frame}
+
+% =============================================================================
+% СЛАЙД 9: ЗАКЛЮЧЕНИЕ И ВЫВОДЫ
+%
+=============================================================================
+\section{Заключение}
+\begin{frame}{Заключение и выводы}
+    \begin{block}{Достигнутые результаты}
+        \begin{enumerate}
+            \item Разработан Bash-скрипт ротации с Zstd/Gzip/GPG
+            \item Реализована контейнеризированная IaC-инфраструктура
+            \item Настроен мониторинг Prometheus + Grafana
+            \item Написаны 12 юнит-тестов + интеграционные тесты
+            \item Документирование по ГОСТ + Doxygen
+        \end{enumerate}
+    \end{block}
+
+    \begin{alertblock}{Дальнейшее развитие}
+        \begin{itemize}
+            \item Интеграция с централизованным Loki/ELK стеком
+            \item Поддержка S3-совместимых хранилищ для архивов
+            \item Уведомления в мессенджер (Webhook API)
+        \end{itemize}
+    \end{alertblock}
+
+    \begin{center}
+        \Large\textbf{Спасибо за внимание!}\\[0.5cm]
+        \normalsize Вопросы?
+    \end{center}
+\end{frame}
+
+\end{document}
